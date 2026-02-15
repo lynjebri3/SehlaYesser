@@ -1,0 +1,176 @@
+"""
+Full System Test
+Tests all components: QR, CV, RFID, Database, Fusion
+"""
+
+import sys
+from pathlib import Path
+
+# Add parent directory to path
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from detection.qr_scanner import QRScanner
+from detection.rfid_reader import RFIDReader
+from detection.vision_engine import VisionEngine
+from detection.inventory_fusion import InventoryFusion
+from database.db_manager import DatabaseManager
+
+def test_qr_scanner():
+    """Test QR scanner"""
+    
+    print("\n" + "="*60)
+    print("TEST 1: QR SCANNER")
+    print("="*60 + "\n")
+    
+    try:
+        scanner = QRScanner()
+        print("✅ QR Scanner initialized")
+        print(f"   Database loaded: {len(scanner.qr_database)} products\n")
+        return True
+    except Exception as e:
+        print(f"❌ QR Scanner failed: {e}\n")
+        return False
+
+def test_rfid_reader():
+    """Test RFID reader"""
+    
+    print("\n" + "="*60)
+    print("TEST 2: RFID READER")
+    print("="*60 + "\n")
+    
+    try:
+        reader = RFIDReader(simulation_mode=True)
+        print("✅ RFID Reader initialized (simulation mode)")
+        print(f"   Database loaded: {len(reader.tag_database)} tags\n")
+        
+        # Test reading
+        tag = reader.read_tag()
+        if tag:
+            print(f"   Simulated read: {tag['product_name']}")
+        
+        reader.close()
+        return True
+    except Exception as e:
+        print(f"❌ RFID Reader failed: {e}\n")
+        return False
+
+def test_vision_engine():
+    """Test vision engine"""
+    
+    print("\n" + "="*60)
+    print("TEST 3: VISION ENGINE")
+    print("="*60 + "\n")
+    
+    try:
+        engine = VisionEngine()
+        print("✅ Vision Engine initialized")
+        print(f"   Model: {engine.model_path}")
+        print(f"   Camera: {engine.camera_id}\n")
+        
+        # Test frame capture
+        success, frame, detections = engine.process_frame()
+        
+        if success:
+            print(f"   ✅ Frame captured: {frame.shape}")
+            print(f"   Detections: {len(detections)}\n")
+        
+        engine.release()
+        return True
+    except Exception as e:
+        print(f"❌ Vision Engine failed: {e}\n")
+        return False
+
+def test_fusion():
+    """Test inventory fusion"""
+    
+    print("\n" + "="*60)
+    print("TEST 4: INVENTORY FUSION")
+    print("="*60 + "\n")
+    
+    try:
+        fusion = InventoryFusion()
+        print("✅ Fusion system initialized")
+        print(f"   Mode: {fusion.mode}")
+        print(f"   Weights: {fusion.weights}\n")
+        
+        # Test fusion with dummy data
+        qr_data = [{'product_id': 'ProductA'}]
+        cv_data = [{'product_id': 'ProductA'}, {'product_id': 'ProductB'}]
+        
+        result = fusion.fuse_detections(qr_data, cv_data)
+        print(f"   ✅ Fused result: {result}\n")
+        
+        return True
+    except Exception as e:
+        print(f"❌ Fusion failed: {e}\n")
+        return False
+
+def test_database():
+    """Test database"""
+    
+    print("\n" + "="*60)
+    print("TEST 5: DATABASE")
+    print("="*60 + "\n")
+    
+    try:
+        db = DatabaseManager('data/test_warehouse.db')
+        print("✅ Database initialized")
+        
+        # Test operations
+        db.update_inventory({'ProductA': 5, 'ProductB': 3})
+        print("   ✅ Inventory updated")
+        
+        inventory = db.get_current_inventory()
+        print(f"   Current inventory: {len(inventory)} items")
+        
+        stats = db.get_statistics()
+        print(f"   Statistics: {stats}\n")
+        
+        db.close()
+        return True
+    except Exception as e:
+        print(f"❌ Database failed: {e}\n")
+        return False
+
+def run_all_tests():
+    """Run all system tests"""
+    
+    print("\n" + "="*60)
+    print("SMART WAREHOUSE - FULL SYSTEM TEST")
+    print("="*60)
+    
+    results = {
+        'QR Scanner': test_qr_scanner(),
+        'RFID Reader': test_rfid_reader(),
+        'Vision Engine': test_vision_engine(),
+        'Inventory Fusion': test_fusion(),
+        'Database': test_database(),
+    }
+    
+    # Summary
+    print("\n" + "="*60)
+    print("TEST SUMMARY")
+    print("="*60 + "\n")
+    
+    passed = sum(results.values())
+    total = len(results)
+    
+    for test_name, result in results.items():
+        status = "✅ PASS" if result else "❌ FAIL"
+        print(f"  {test_name:20} {status}")
+    
+    print(f"\n  Total: {passed}/{total} tests passed")
+    
+    if passed == total:
+        print("\n🎉 ALL TESTS PASSED! System ready to use.\n")
+    else:
+        print(f"\n⚠️  {total - passed} test(s) failed. Check errors above.\n")
+    
+    print("="*60 + "\n")
+    
+    return passed == total
+
+
+if __name__ == "__main__":
+    success = run_all_tests()
+    sys.exit(0 if success else 1)

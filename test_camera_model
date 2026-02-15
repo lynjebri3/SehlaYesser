@@ -1,0 +1,317 @@
+"""
+Simple Camera + YOLO Model Test
+Just camera feed with object detection - nothing else
+"""
+
+import cv2
+from ultralytics import YOLO
+import time
+
+print("\n" + "="*60)
+print("CAMERA + YOLO MODEL TEST")
+print("="*60 + "\n")
+
+# ============================================
+# CONFIGURATION
+# ============================================
+
+CAMERA_ID = 1                    # 0 = PC camera, 1 = External camera, 2 = Second external
+RESOLUTION = (1280, 720)         # Width, Height
+CONFIDENCE = 0.5                 # Detection confidence (0.0 - 1.0)
+MODEL = 'yolov8n.pt'             # Model: yolov8n.pt (fast) or yolov8s.pt (better)
+
+# ============================================
+# HELPER FUNCTIONS
+# ============================================
+
+def list_available_cameras(max_cameras=5):
+    """Detect and list all available cameras"""
+    print("🔍 Detecting available cameras...")
+    available = []
+    
+    for i in range(max_cameras):
+        try:
+            # Suppress OpenCV warnings temporarily
+            cap = cv2.VideoCapture(i, cv2.CAP_DSHOW)  # Use DirectShow on Windows for better compatibility
+            if cap.isOpened():
+                # Try to read a frame with timeout
+                ret, frame = cap.read()
+                if ret and frame is not None:
+                    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                    available.append((i, width, height))
+                    print(f"  ✅ Camera {i}: {width}x{height}")
+                cap.release()
+        except Exception as e:
+            # Silently skip cameras that cause errors
+            pass
+    
+    if not available:
+        print("  ❌ No cameras detected!")
+    else:
+        print(f"  Found {len(available)} camera(s)")
+    
+    print()
+    return available
+
+# ============================================
+# INITIALIZE
+# ============================================
+
+# Detect available cameras first
+list_available_cameras()
+
+print(f"📦 Loading YOLO model: {MODEL}")
+try:
+    model = YOLO(MODEL)
+    print("✅ Model loaded\n")
+except Exception as e:
+    print(f"❌ Model loading failed: {e}")
+    print("\nTry running: pip install ultralytics")
+    exit(1)
+
+print(f"📹 Opening camera {CAMERA_ID}...")
+cap = cv2.VideoCapture(CAMERA_ID, cv2.CAP_DSHOW)  # Use DirectShow on Windows
+
+if not cap.isOpened():
+    print(f"❌ Could not open camera {CAMERA_ID}")
+    print("\n🔧 Troubleshooting:")
+    print("  1. Make sure your external camera is plugged in")
+    print("  2. Check if Windows recognizes the camera (Device Manager)")
+    print("  3. Try different CAMERA_ID values (0 for PC camera, 1 for external)")
+    print("  4. Close other apps that might be using the camera")
+    print("  5. Try unplugging and replugging the camera")
+    exit(1)
+
+# Set resolution
+cap.set(cv2.CAP_PROP_FRAME_WIDTH, RESOLUTION[0])
+cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTION[1])
+
+# Get actual resolution
+actual_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+actual_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+print(f"✅ Camera opened: {actual_width}x{actual_height}\n")
+
+print("="*60)
+print("CONTROLS:")
+print("  'q' - Quit")
+print("  's' - Save screenshot")
+print("  '+' - Increase confidence")
+print("  '-' - Decrease confidence")
+print("  'f' - Flip camera (External <-> PC)")
+print("  '0' - Switch to External camera (Physical ID 1)")
+print("  '1' - Switch to PC camera (Physical ID 0)")
+print("  'z' - Zoom IN")
+print("  'Z' - Zoom OUT (Shift+z)")
+print("  'x' - Reset Zoom")
+print("  'r' - Cycle Resolution (16:9 vs 4:3)")
+print("="*60 + "\n")
+
+# ============================================
+# MAIN LOOP
+# ============================================
+
+frame_count = 0
+fps_list = []
+avg_fps = 0.0  # Initialize to prevent NameError in finally block
+
+# Zoom state
+zoom_level = 1.0
+min_zoom = 1.0
+max_zoom = 3.0
+
+try:
+    while True:
+        start_time = time.time()
+        
+        # Capture frame
+        ret, frame = cap.read()
+        
+        if not ret:
+            print("❌ Failed to capture frame")
+            break
+            
+        # --------------------------------------------
+        # DIGITAL ZOOM LOGIC
+        # --------------------------------------------
+        if zoom_level > 1.0:
+            h, w, _ = frame.shape
+            center_x, center_y = w // 2, h // 2
+            radius_x, radius_y = int(w / (2 * zoom_level)), int(h / (2 * zoom_level))
+            
+            min_x, max_x = center_x - radius_x, center_x + radius_x
+            min_y, max_y = center_y - radius_y, center_y + radius_y
+            
+            # Crop and resize back to original size
+            cropped = frame[min_y:max_y, min_x:max_x]
+            frame = cv2.resize(cropped, (w, h), interpolation=cv2.INTER_LINEAR)
+        
+        # Run YOLO detection
+        results = model(frame, conf=CONFIDENCE, verbose=False)
+        
+        # Get annotated frame (with bounding boxes)
+        annotated_frame = results[0].plot()
+        
+        # Calculate FPS
+        frame_time = time.time() - start_time
+        fps_list.append(1.0 / frame_time if frame_time > 0 else 0)
+        if len(fps_list) > 30:
+            fps_list.pop(0)
+        avg_fps = sum(fps_list) / len(fps_list)
+        
+        # Add FPS and info overlay
+        cv2.putText(
+            annotated_frame,
+            f"FPS: {avg_fps:.1f}",
+            (10, 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1,
+            (0, 255, 0),
+            2
+        )
+        
+        cv2.putText(
+            annotated_frame,
+            f"Confidence: {CONFIDENCE:.2f}",
+            (10, 70),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0, 255, 0),
+            2
+        )
+
+        cv2.putText(
+            annotated_frame,
+            f"Zoom: {zoom_level:.1f}x",
+            (10, 150),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0, 255, 255),
+            2
+        )
+        
+        # Count detections
+        num_detections = len(results[0].boxes)
+        cv2.putText(
+            annotated_frame,
+            f"Detections: {num_detections}",
+            (10, 110),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0, 255, 0),
+            2
+        )
+        
+        # Show what objects were detected
+        if num_detections > 0:
+            detected_classes = []
+            for box in results[0].boxes:
+                class_id = int(box.cls[0])
+                class_name = model.names[class_id]
+                conf = float(box.conf[0])
+                detected_classes.append(f"{class_name} ({conf:.2f})")
+            
+            # Print to console
+            if frame_count % 30 == 0:  # Every 30 frames
+                print(f"Detected: {', '.join(detected_classes)}")
+        
+        # Display
+        cv2.imshow('Camera + YOLO Test - Press Q to Quit', annotated_frame)
+        
+        # Keyboard controls
+        key = cv2.waitKey(1) & 0xFF
+        
+        if key == ord('q'):
+            print("\n👋 Quitting...")
+            break
+        
+        elif key == ord('s'):
+            # Save screenshot
+            filename = f"screenshot_{int(time.time())}.jpg"
+            cv2.imwrite(filename, annotated_frame)
+            print(f"📸 Saved: {filename}")
+        
+        elif key == ord('+') or key == ord('='):
+            # Increase confidence
+            CONFIDENCE = min(1.0, CONFIDENCE + 0.05)
+            print(f"📈 Confidence: {CONFIDENCE:.2f}")
+        
+        elif key == ord('-') or key == ord('_'):
+            # Decrease confidence
+            CONFIDENCE = max(0.1, CONFIDENCE - 0.05)
+            print(f"📉 Confidence: {CONFIDENCE:.2f}")
+
+        # Zoom Controls
+        elif key == ord('z'):
+            zoom_level = min(max_zoom, zoom_level + 0.1)
+            print(f"🔍 Zoom In: {zoom_level:.1f}x")
+        
+        elif key == ord('Z'): # Shift+z
+            zoom_level = max(min_zoom, zoom_level - 0.1)
+            print(f"🔍 Zoom Out: {zoom_level:.1f}x")
+            
+        elif key == ord('x'):
+            zoom_level = 1.0
+            print(f"🔍 Zoom Reset: {zoom_level:.1f}x")
+
+        # Resolution Cycling
+        elif key == ord('r'):
+            # Cycle between 1280x720 and 640x480
+            new_res = (640, 480) if RESOLUTION == (1280, 720) else (1280, 720)
+            print(f"🔄 Switching Resolution to {new_res[0]}x{new_res[1]}...")
+            RESOLUTION = new_res
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, RESOLUTION[0])
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTION[1])
+            actual_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            actual_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            print(f"✅ Camera resolution: {actual_w}x{actual_h}")
+        
+        elif key in [ord('0'), ord('1'), ord('2')] or key == ord('f'):
+            # Switch camera
+            target_camera_id = CAMERA_ID # Default to current
+            
+            if key == ord('f'):
+                # Toggle: if using external (1), go to internal (0), else external (1)
+                target_camera_id = 0 if CAMERA_ID == 1 else 1
+            elif key == ord('0'):
+                target_camera_id = 1  # Key 0 -> External Camera (Physical ID 1)
+            elif key == ord('1'):
+                target_camera_id = 0  # Key 1 -> PC Camera (Physical ID 0)
+            elif key == ord('2'):
+                target_camera_id = 2  # Key 2 -> Camera 2
+            
+            if target_camera_id != CAMERA_ID:
+                print(f"\n🔄 Switching to camera ID {target_camera_id}...")
+                cap.release()
+                cap = cv2.VideoCapture(target_camera_id, cv2.CAP_DSHOW)
+                
+                if cap.isOpened():
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, RESOLUTION[0])
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTION[1])
+                    actual_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                    actual_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                    CAMERA_ID = target_camera_id
+                    print(f"✅ Switched to camera {CAMERA_ID}: {actual_width}x{actual_height}\n")
+                else:
+                    print(f"❌ Camera {target_camera_id} not available. Keeping camera {CAMERA_ID}\n")
+                    cap = cv2.VideoCapture(CAMERA_ID, cv2.CAP_DSHOW)  # Re-open original camera with DirectShow
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, RESOLUTION[0])
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTION[1])
+        
+        frame_count += 1
+
+except KeyboardInterrupt:
+    print("\n\n⏹️  Interrupted by user")
+
+finally:
+    # Cleanup
+    cap.release()
+    cv2.destroyAllWindows()
+    
+    print("\n" + "="*60)
+    print("TEST SUMMARY:")
+    print(f"  Frames processed: {frame_count}")
+    print(f"  Average FPS: {avg_fps:.1f}")
+    print("="*60)
+    print("\n✅ Camera test complete!\n")

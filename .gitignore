@@ -1,0 +1,53 @@
+# Virtual Environment
+venv/
+.venv/
+env/
+bin/
+lib/
+share/
+Include/
+Scripts/
+pyvenv.cfg
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Data & Database
+data/*.db
+data/*.db-journal
+data/snapshots/*.jpg
+data/snapshots/*.png
+data/qr_database.json
+
+# System & IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Tool specific
+.gemini/
+.agent/
+brain/
+logs/
+.system_generated/

@@ -1,0 +1,56 @@
+{
+    "ProductA": {
+        "name": "Water Bottle 500ml",
+        "qr_code": "PROD-A",
+        "rfid_prefix": "WB",
+        "cv_class": "bottle",
+        "price": 1.50,
+        "min_stock": 3,
+        "max_stock": 15,
+        "shelf_locations": [
+            "shelf_1",
+            "shelf_2",
+            "shelf_3"
+        ],
+        "description": "Standard 500ml plastic water bottle",
+        "barcode": "123456789012",
+        "supplier": "Beverage Co.",
+        "category": "Beverages"
+    },
+    "ProductB": {
+        "name": "Coffee Cup",
+        "qr_code": "PROD-B",
+        "rfid_prefix": "CC",
+        "cv_class": "cup",
+        "price": 5.00,
+        "min_stock": 2,
+        "max_stock": 10,
+        "shelf_locations": [
+            "shelf_1",
+            "shelf_2",
+            "shelf_3"
+        ],
+        "description": "Reusable coffee cup",
+        "barcode": "234567890123",
+        "supplier": "Kitchenware Inc.",
+        "category": "Drinkware"
+    },
+    "ProductC": {
+        "name": "Storage Container",
+        "qr_code": "PROD-C",
+        "rfid_prefix": "SB",
+        "cv_class": "bowl",
+        "price": 8.99,
+        "min_stock": 5,
+        "max_stock": 20,
+        "shelf_locations": [
+            "shelf_1",
+            "shelf_2",
+            "shelf_3"
+        ],
+        "description": "Medium plastic storage container",
+        "barcode": "345678901234",
+        "supplier": "Storage Solutions",
+        "category": "Storage"
+    }
+}

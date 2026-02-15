@@ -1,0 +1,26 @@
+# Core ML/CV
+ultralytics==8.1.0
+opencv-python==4.8.1.78
+torch>=2.0.0
+torchvision>=0.15.0
+
+# QR Code Detection
+pyzbar==0.1.9
+qrcode==7.4.2
+pillow==10.1.0
+
+# RFID (optional - install only if using RFID)
+# mfrc522==0.0.7
+# spidev==3.6
+# RPi.GPIO==0.7.1
+
+# Data Processing
+numpy==1.24.3
+pandas==2.0.3
+
+# Dashboard
+streamlit==1.28.0
+plotly==5.17.0
+
+# Utilities
+python-dateutil==2.8.2
