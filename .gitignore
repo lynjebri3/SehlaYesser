@@ -37,6 +37,7 @@ data/*.db-journal
 data/snapshots/*.jpg
 data/snapshots/*.png
 data/qr_database.json
+data/inventory_state.json
 
 # System & IDE
 .idea/

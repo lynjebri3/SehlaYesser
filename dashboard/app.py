@@ -1,5 +1,5 @@
 """
-Smart Warehouse Dashboard - Snapshot Release
+Smart Warehouse Dashboard - USB Edition
 Main Streamlit application
 """
 
@@ -12,6 +12,7 @@ import plotly.express as px
 from datetime import datetime
 import sys
 import os
+import json
 from pathlib import Path
 
 # Add parent directory to path
@@ -93,6 +94,30 @@ def init_system():
         st.error(f"System initialization error: {e}")
     return components
 
+from utils.camera_control import move_camera_to_shelf
+
+# ============================================
+# PERSISTENCE HELPERS
+# ============================================
+INVENTORY_FILE = 'data/inventory_state.json'
+
+def save_inventory_state():
+    """Save session totals to a JSON file"""
+    os.makedirs('data', exist_ok=True)
+    with open(INVENTORY_FILE, 'w') as f:
+        json.dump(st.session_state.session_totals, f)
+
+def load_inventory_state():
+    """Load session totals from a JSON file if it exists"""
+    if os.path.exists(INVENTORY_FILE):
+        try:
+            with open(INVENTORY_FILE, 'r') as f:
+                data = json.load(f)
+                return data
+        except:
+            pass
+    return {'ProductA': 0, 'ProductB': 0}
+
 # Initialize
 if 'components' not in st.session_state:
     with st.spinner("🚀 Initializing Smart Warehouse System..."):
@@ -115,6 +140,18 @@ if 'last_snapshot' not in st.session_state:
 if 'selected_shelf' not in st.session_state:
     st.session_state.selected_shelf = list(SHELVES.keys())[0]
 
+if 'last_moved_shelf' not in st.session_state:
+    st.session_state.last_moved_shelf = None
+
+if 'is_moving' not in st.session_state:
+    st.session_state.is_moving = False
+
+if 'snapshot_counts' not in st.session_state:
+    st.session_state.snapshot_counts = {}
+
+if 'session_totals' not in st.session_state:
+    st.session_state.session_totals = load_inventory_state()
+
 # ============================================
 # SIDEBAR
 # ============================================
@@ -128,7 +165,32 @@ selected_shelf_id = st.sidebar.selectbox(
     options=list(SHELVES.keys()),
     format_func=lambda x: f"{x.upper()}: {SHELVES[x]['name']}"
 )
-st.session_state.selected_shelf = selected_shelf_id
+
+# Trigger Movement if shelf changed
+if selected_shelf_id != st.session_state.last_moved_shelf:
+    if st.session_state.monitoring:
+        with st.sidebar:
+            with st.spinner(f"Moving camera to {SHELVES[selected_shelf_id]['name']}..."):
+                st.session_state.is_moving = True
+                move_camera_to_shelf(selected_shelf_id)
+                st.session_state.last_moved_shelf = selected_shelf_id
+                time.sleep(2) # Buffer for movement logic
+                
+                # Auto-scan once arrived (Additive)
+                path, counts = components['cv'].save_snapshot(shelf_id=selected_shelf_id)
+                if path:
+                    st.session_state.last_snapshot = path
+                    st.session_state.snapshot_counts = counts
+                    # Add to session totals
+                    for pid, qty in counts.items():
+                        st.session_state.session_totals[pid] = st.session_state.session_totals.get(pid, 0) + qty
+                    save_inventory_state()
+                
+                st.session_state.is_moving = False
+                st.session_state.selected_shelf = selected_shelf_id
+    else:
+        st.session_state.selected_shelf = selected_shelf_id
+        st.session_state.last_moved_shelf = selected_shelf_id
 
 st.sidebar.markdown("---")
 
@@ -142,6 +204,15 @@ if st.sidebar.button(
     
     if st.session_state.monitoring:
         components['cv'].start_background_loop()
+        # Initial scan (Additive)
+        time.sleep(1) # Wait for camera to warm up
+        path, counts = components['cv'].save_snapshot(shelf_id=st.session_state.selected_shelf)
+        if path:
+            st.session_state.last_snapshot = path
+            st.session_state.snapshot_counts = counts
+            for pid, qty in counts.items():
+                st.session_state.session_totals[pid] = st.session_state.session_totals.get(pid, 0) + qty
+            save_inventory_state()
     else:
         components['cv'].stop_background_loop()
     st.rerun()
@@ -149,15 +220,33 @@ if st.sidebar.button(
 # Manual Snapshot
 if st.session_state.monitoring:
     if st.sidebar.button("📸 TAKE SNAPSHOT", use_container_width=True):
-        path = components['cv'].save_snapshot(shelf_id=st.session_state.selected_shelf)
+        path, counts = components['cv'].save_snapshot(shelf_id=st.session_state.selected_shelf)
         if path:
             st.session_state.last_snapshot = path
-            st.sidebar.success("Snapshot Captured!")
+            st.session_state.snapshot_counts = counts
+            # Add to session totals
+            for pid, qty in counts.items():
+                st.session_state.session_totals[pid] = st.session_state.session_totals.get(pid, 0) + qty
+            save_inventory_state()
+            st.sidebar.success("Snapshot Captured & Added!")
+
+# Reset Session
+st.sidebar.markdown("---")
+if st.sidebar.button("🧹 RESET SESSION TOTALS", use_container_width=True):
+    st.session_state.session_totals = {'ProductA': 0, 'ProductB': 0}
+    st.session_state.inventory_log = []
+    if os.path.exists(INVENTORY_FILE):
+        os.remove(INVENTORY_FILE)
+    st.sidebar.success("Inventory Reset to Zero!")
+    st.rerun()
 
 st.sidebar.markdown("---")
 st.sidebar.markdown("### 📊 Background Status")
 if st.session_state.monitoring:
-    st.sidebar.success(f"🔴 ACTIVE - Scanning {SHELVES[st.session_state.selected_shelf]['name']}")
+    if st.session_state.is_moving:
+        st.sidebar.warning(f"🟡 MOVING - Traveling to {SHELVES[st.session_state.selected_shelf]['name']}")
+    else:
+        st.sidebar.success(f"🔴 ACTIVE - Scanning {SHELVES[st.session_state.selected_shelf]['name']}")
 else:
     st.sidebar.info("⏸️ STANDBY")
 
@@ -177,12 +266,12 @@ with col_snap:
     
     # Display snapshot
     if st.session_state.last_snapshot and os.path.exists(st.session_state.last_snapshot):
-        snapshot_placeholder.image(st.session_state.last_snapshot, use_container_width=True, caption="Latest Snapshot")
+        snapshot_placeholder.image(st.session_state.last_snapshot, use_container_width=True, caption="Latest Snapshot Report")
     else:
         snapshot_placeholder.info("No snapshots captured yet. Press 'START MONITORING' and take a snapshot.")
 
 with col_info:
-    st.markdown("### 🔢 Shelf Inventory")
+    st.markdown("### 🔢 Last Shelf Scan")
     counts_placeholder = st.empty()
     
     st.markdown("### 🏷️ Shelf Details")
@@ -191,7 +280,8 @@ with col_info:
 
 st.markdown("---")
 
-# Row 2: Metrics
+# Row 2: Cumulative Metrics (Global Session)
+st.markdown("### 📊 Warehouse Global Totals (Cumulative Session)")
 col_m1, col_m2, col_m3 = st.columns(3)
 m1_placeholder = col_m1.empty()
 m2_placeholder = col_m2.empty()
@@ -209,26 +299,27 @@ trend_placeholder = st.empty()
 @st.fragment(run_every=2.0)
 def update_inventory_ui():
     """
-    Refresh the UI with latest background data
+    Refresh the UI with latest scan data
     """
     if not st.session_state.monitoring:
         return
 
-    # Pull latest data from background thread
-    with components['cv'].lock:
-        counts = components['cv'].latest_counts
-        frame = components['cv'].latest_frame
-        
-    # 1. Update Metrics
-    pa = counts.get('ProductA', 0)
-    pb = counts.get('ProductB', 0)
-    total = sum(counts.values())
+    # 1. Update Cumulative Metrics (Persistent Session Totals)
+    pa = st.session_state.session_totals.get('ProductA', 0)
+    pb = st.session_state.session_totals.get('ProductB', 0)
+    total = sum(st.session_state.session_totals.values())
     
     m1_placeholder.metric(f"🔵 {PRODUCTS['ProductA']['name']}", pa)
     m2_placeholder.metric(f"🟦 {PRODUCTS['ProductB']['name']}", pb)
-    m3_placeholder.metric("📦 Total Items", total)
-    
-    # 2. Update Info Table
+    m3_placeholder.metric("📦 Warehouse Total", total)
+
+    # 2. Status handling during movement
+    if st.session_state.is_moving:
+        counts_placeholder.warning("Camera is repositioning... Please wait.")
+        return
+
+    # 3. Update "Last Scan" table (Current snapshot data)
+    counts = st.session_state.snapshot_counts
     inv_data = []
     for pid, qty in counts.items():
         if pid in PRODUCTS:
@@ -239,17 +330,21 @@ def update_inventory_ui():
     if inv_data:
         counts_placeholder.dataframe(pd.DataFrame(inv_data), use_container_width=True, hide_index=True)
     else:
-        counts_placeholder.warning("No items detected in active view.")
+        counts_placeholder.info("Snapshot processed. No items detected.")
 
-    # 3. Log into History
-    st.session_state.inventory_log.append({'timestamp': datetime.now(), **counts})
-    if len(st.session_state.inventory_log) > 50: st.session_state.inventory_log.pop(0)
+    # 4. Log into History (Additive session counts)
+    if st.session_state.session_totals:
+        st.session_state.inventory_log.append({
+            'timestamp': datetime.now(), 
+            **st.session_state.session_totals
+        })
+        if len(st.session_state.inventory_log) > 50: st.session_state.inventory_log.pop(0)
 
-    # 4. Update Trend Chart
+    # 5. Update Trend Chart
     if len(st.session_state.inventory_log) > 2:
         df = pd.DataFrame(st.session_state.inventory_log)
         fig = px.line(df, x='timestamp', y=[c for c in df.columns if c != 'timestamp'],
-                      title="Inventory History", template="plotly_dark")
+                      title="Session Inventory History (Cumulative)", template="plotly_dark")
         fig.update_layout(margin=dict(l=10, r=10, t=30, b=10), height=300)
         trend_placeholder.plotly_chart(fig, use_container_width=True)
 

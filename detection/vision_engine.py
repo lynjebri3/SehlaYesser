@@ -36,7 +36,8 @@ class VisionEngine:
         print("🤖 Initializing Vision Engine...")
         
         # Camera setup
-        self.camera_id = camera_id or CAMERA_CONFIG['camera_id']
+        self.camera_source = camera_id or CAMERA_CONFIG['camera_id']
+        
         self.model_path = model_path or DETECTION_CONFIG['model']
         
         # Load YOLO model
@@ -56,16 +57,7 @@ class VisionEngine:
                 print("⚠️  PyTorch not configured for GPU")
         
         # Initialize camera
-        print(f"📹 Initializing camera {self.camera_id}...")
-        self.cap = cv2.VideoCapture(self.camera_id, cv2.CAP_DSHOW) # Use DirectShow for Windows
-        
-        if not self.cap.isOpened():
-            raise Exception(f"❌ Could not open camera {self.camera_id}")
-        
-        # Set resolution
-        self.width, self.height = CAMERA_CONFIG['resolution']
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+        print(f"📹 Initializing Local Camera (ID {self.camera_source})...")
         
         # Threading state
         self.running = False
@@ -84,10 +76,6 @@ class VisionEngine:
         self.zoom_level = 1.0
         self.max_zoom = 3.0
         
-        actual_width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        actual_height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        print(f"✅ Camera: {actual_width}x{actual_height}")
-        
         # Detection settings
         self.confidence_threshold = DETECTION_CONFIG['confidence']
         self.zones = ZONES
@@ -100,7 +88,28 @@ class VisionEngine:
         self.fps = 0
         self.frame_times = deque(maxlen=30)
         
+        self._init_camera()
         print("✅ Vision Engine ready\n")
+
+    def _init_camera(self):
+        """Initialize or Re-initialize camera source"""
+        # cap_dshow for windows performance
+        self.cap = cv2.VideoCapture(self.camera_source, cv2.CAP_DSHOW)
+            
+        if not self.cap.isOpened():
+             print(f"❌ Could not open camera source: {self.camera_source}")
+             return False
+        
+        # Set resolution
+        self.width, self.height = CAMERA_CONFIG['resolution']
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+        
+        actual_width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        actual_height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        print(f"✅ Camera resolution confirmed: {actual_width}x{actual_height}")
+        
+        return True
 
     def start_background_loop(self):
         """Start the background monitoring thread"""
@@ -118,7 +127,7 @@ class VisionEngine:
         print("⏹️  Background monitoring thread stopped")
 
     def _background_loop(self):
-        """Internal background processing loop"""
+        """Internal background processing loop with reconnection for IP streams"""
         while self.running:
             success, annotated, detections = self.process_frame()
             if success:
@@ -126,12 +135,21 @@ class VisionEngine:
                     self.latest_frame = annotated
                     self.latest_detections = detections
                     self.latest_counts = self.count_inventory(detections)
+            else:
+                if self.use_pi_cam:
+                    print("⚠️ Pi Stream lost. Attempting reconnection...")
+                    self.cap.release()
+                    time.sleep(2)
+                    self._init_camera()
+                else:
+                    time.sleep(1) # Wait longer for local camera issues
+            
             time.sleep(0.01)
 
     def save_snapshot(self, shelf_id="unknown"):
-        """Save a screenshot of the current processed frame"""
+        """Save a screenshot of the current processed frame and return counts"""
         with self.lock:
-            if self.latest_frame is None: return None
+            if self.latest_frame is None: return None, {}
             
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             filename = f"snapshot_{shelf_id}_{timestamp}.jpg"
@@ -139,7 +157,7 @@ class VisionEngine:
             
             cv2.imwrite(filepath, self.latest_frame)
             print(f"📸 Snapshot saved: {filename}")
-            return filepath
+            return filepath, self.latest_counts.copy()
 
     def detect_objects(self, frame):
         """
